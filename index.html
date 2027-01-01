@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YouTube через прокси</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>▶ YouTube через прокси</h1>
+  </header>
+
+  <main>
+    <div class="search-box">
+      <input type="text" id="searchInput" placeholder="Введите название видео..." autocomplete="off">
+      <button id="searchBtn">Найти</button>
+    </div>
+
+    <div id="status"></div>
+
+    <div id="player">
+      <video id="videoPlayer" controls playsinline></video>
+      <div class="video-info">
+        <h3 id="videoTitle"></h3>
+        <p id="videoChannel"></p>
+        <p id="videoSource" class="source"></p>
+      </div>
+    </div>
+
+    <div id="results" class="results"></div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
