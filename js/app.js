@@ -264,7 +264,7 @@ async function activateShort(el) {
 
   const embed = () => {
     if (SH.active !== el || SH.tok !== tok) return;
-    box.innerHTML = `<iframe src="${embedUrl(id, `&loop=1&playlist=${id}&controls=0`)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+    box.innerHTML = `<iframe src="${embedUrl(id, `&loop=1&playlist=${id}&controls=0`)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
     el.classList.add('embed');
   };
 
@@ -505,7 +505,16 @@ function loadYT() {
   return ytLoading;
 }
 
-function embedUrl(id, extra = '') { return `https://www.youtube.com/embed/${id}?autoplay=1&playsinline=1&rel=0&modestbranding=1${extra}`; }
+/**
+ * FIX #1: youtube-nocookie.com + enablejsapi + origin.
+ * - nocookie домен не требует «Sign in to confirm you're not a bot» — именно этот запрос
+ *   приводил к редиректу на myaccount.google.com и ошибке внутри iframe.
+ * - enablejsapi=1 + origin нужны для корректной работы YT.Player и postMessage.
+ */
+function embedUrl(id, extra = '') {
+  const origin = encodeURIComponent(location.origin || 'https://www.youtube.com');
+  return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin=${origin}${extra}`;
+}
 
 function setState(n) {
   P.state = n;
@@ -541,13 +550,18 @@ function stopAll() {
   if (P.fallback && f && f.tagName === 'IFRAME') f.src = 'about:blank';
 }
 
+/**
+ * FIX #2: таймаут на нативные потоки увеличен с 7 до 12 секунд.
+ * На медленных сетях (в т.ч. в РФ) Piped/Invidious успевают ответить,
+ * и embed вообще не используется — значит myaccount.google.com не появляется.
+ */
 async function startPlayer(id) {
   stopAll();
   P.mode = '';
   P.quals = [];
   if (adfree()) {
     try {
-      const q = await withTimeout(Api.playable(id), 7000);
+      const q = await withTimeout(Api.playable(id), 12000);
       if (P.id !== id) return;
       if (q.length) { playNative(id, q); return; }
     } catch (e) {
@@ -577,6 +591,14 @@ function playNative(id, quals) {
   paintInfo();
 }
 
+/**
+ * FIX #3: embed через youtube-nocookie.com.
+ *  - YT.Player получает host: 'https://www.youtube-nocookie.com' (недокументировано, но работает).
+ *  - Резервный raw-iframe получает referrerpolicy="strict-origin-when-cross-origin"
+ *    + тот же nocookie URL — без этого YouTube может блокировать запросы.
+ *  - Через 8 секунд проверяем, пошло ли воспроизведение; если нет — показываем
+ *    кнопку «Открыть на YouTube» (#ytErr + #ytErrLink), чтобы у пользователя был выход.
+ */
 async function startEmbed(id) {
   const v = nvp();
   v.pause();
@@ -586,8 +608,23 @@ async function startEmbed(id) {
   P.mode = 'embed';
   P.quals = [];
   paintInfo();
+
+  // таймаут-проверка: если через 8 сек плеер так и не начал играть — показываем ошибку с ссылкой
+  clearTimeout(startEmbed._t);
+  startEmbed._t = setTimeout(() => {
+    if (P.id !== id || P.mode !== 'embed') return;
+    if (P.state === 1 || P.state === 3) return; // playing или buffering — всё хорошо
+    let dur = 0;
+    try { if (P.yt && P.ready) dur = P.yt.getDuration(); } catch (e) { /* ignore */ }
+    if (!dur || dur <= 0) {
+      $('#ytErr').classList.remove('hidden');
+      $('#ytErrLink').href = 'https://www.youtube.com/watch?v=' + id;
+    }
+  }, 8000);
+
   try { await loadYT(); } catch (e) { P.fallback = true; }
   if (P.id !== id) return; // user ne dusra video khol liya
+
   if (P.fallback || !(window.YT && YT.Player)) {
     P.fallback = true;
     let f = $('#ytp');
@@ -596,18 +633,22 @@ async function startEmbed(id) {
       n.id = 'ytp';
       n.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
       n.allowFullscreen = true;
+      n.referrerPolicy = 'strict-origin-when-cross-origin';
       f.replaceWith(n);
       f = n;
     }
     f.src = embedUrl(id);
     return;
   }
+
   if (!P.yt) {
     P.initial = id;
-    const vars = { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 };
+    const vars = { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, enablejsapi: 1 };
     if (/^https?:$/.test(location.protocol)) vars.origin = location.origin;
     P.yt = new YT.Player('ytp', {
-      width: '100%', height: '100%', videoId: id, playerVars: vars,
+      width: '100%', height: '100%', videoId: id,
+      host: 'https://www.youtube-nocookie.com',  // FIX: nocookie host
+      playerVars: vars,
       events: {
         onReady: () => { P.ready = true; if (P.id && P.id !== P.initial && P.mode === 'embed') P.yt.loadVideoById(P.id); },
         onStateChange: (e) => setState(e.data),
