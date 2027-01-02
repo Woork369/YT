@@ -416,6 +416,7 @@ function settingsScreen() {
     <label>Piped API URL<input id="setPiped" type="url" placeholder="https://pipedapi.example.com" value="${esc(Store.setting('piped'))}"></label>
     <label>Invidious URL<input id="setInv" type="url" placeholder="https://invidious.example.com" value="${esc(Store.setting('inv'))}"></label>
     <button class="btn" data-act="saveinst">Save</button>
+    ${G.html()}
     <h4>Data</h4>
     <div class="chips wrap"><button class="chip" data-act="clear" data-list="history">History clear karo</button><button class="chip" data-act="clear" data-list="recent">Search history clear karo</button></div>
     <h4>Version</h4>
@@ -585,6 +586,12 @@ async function startEmbed(id) {
   $('#ytp').classList.remove('hidden');
   P.mode = 'embed';
   P.quals = [];
+  try { if (P.yt) P.yt.destroy(); } catch (e) { /* ignore */ }
+  P.yt = null;
+  P.ready = false;
+  const box = document.createElement('div');
+  box.id = 'ytp';
+  if ($('#ytp')) $('#ytp').replaceWith(box); else $('#playerBox').prepend(box);
   paintInfo();
   try { await loadYT(); } catch (e) { P.fallback = true; }
   if (P.id !== id) return; // user ne dusra video khol liya
@@ -611,7 +618,7 @@ async function startEmbed(id) {
       events: {
         onReady: () => { P.ready = true; if (P.id && P.id !== P.initial && P.mode === 'embed') P.yt.loadVideoById(P.id); },
         onStateChange: (e) => setState(e.data),
-        onError: () => { $('#ytErr').classList.add('hidden'); },
+        onError: () => { $('#ytErr').classList.remove('hidden'); $('#ytErrLink').href = 'https://www.youtube.com/watch?v=' + P.id; },
       },
     });
   } else if (P.ready) {
@@ -762,6 +769,7 @@ function paintInfo() {
       <button class="pill" data-act="speed">${I('speed')}Speed</button>
       ${P.quals.length > 1 ? `<button class="pill" data-act="quality">${I('settings')}${esc(P.quals[P.q].label.split(' ')[0])}</button>` : ''}
     </div>
+    ${P.mode === 'embed' ? `<div class="chips wrap"><button class="chip" data-act="replay">Перезапустить плеер</button><a class="chip" href="https://www.youtube.com/watch?v=${esc(P.id)}" target="_blank" rel="noopener">Открыть в YouTube</a></div>` : ''}
     ${d.desc ? `<div class="desc" data-act="desc"><div class="desc-t">${rich(d.desc)}</div><span class="more">…more</span></div>` : ''}`;
 }
 
@@ -812,6 +820,7 @@ async function openDownload() {
 function toggleSub(item) {
   const on = Store.toggle('subs', item);
   toast(on ? 'Subscribed' : 'Unsubscribed');
+  G.subscribe(item.id, on);
 }
 
 // ======================================================================= events
@@ -873,6 +882,12 @@ document.addEventListener('click', (e) => {
         location.reload();
       })();
       break;
+    case 'replay': startPlayer(P.id); break;
+    case 'gsave': Store.setSetting('cid', $('#setCid').value.trim()); toast('Сохранено'); break;
+    case 'glogin': G.login(); break;
+    case 'glogout': G.logout(); break;
+    case 'gpull': G.pull(); break;
+    case 'gupload': G.upload(); break;
     case 'adfree': Store.setSetting('adfree', el.dataset.v); route(); break;
     case 'theme': Store.setSetting('theme', el.dataset.v); applyTheme(); route(); break;
     case 'saveinst':
@@ -891,12 +906,14 @@ document.addEventListener('click', (e) => {
       const v = Store.slim(P.info);
       const on = Store.toggle('liked', v);
       if (on) P.disliked = false;
+      G.rate(v.id, on ? 'like' : 'none');
       toast(on ? 'Liked videos mein add hua' : 'Like hata diya');
       paintInfo();
       break;
     }
     case 'dislike':
       P.disliked = !P.disliked;
+      G.rate(P.id, P.disliked ? 'dislike' : 'none');
       if (P.disliked && Store.has('liked', P.id)) Store.remove('liked', P.id);
       paintInfo();
       break;
@@ -914,6 +931,7 @@ document.addEventListener('click', (e) => {
       const sv = V.get(id);
       if (!sv) break;
       const on = Store.toggle('liked', Store.slim(sv));
+      G.rate(sv.id, on ? 'like' : 'none');
       el.classList.toggle('on', on);
       toast(on ? 'Liked videos mein add hua' : 'Like hata diya');
       break;
@@ -931,6 +949,7 @@ document.addEventListener('click', (e) => {
       const sv = V.get(id);
       if (!sv || !sv.uploaderId) break;
       const on = Store.toggle('subs', { id: sv.uploaderId, name: sv.uploader, avatar: sv.avatar || '' });
+      G.subscribe(sv.uploaderId, on);
       el.textContent = on ? 'Subscribed' : 'Subscribe';
       el.classList.toggle('on', on);
       toast(on ? 'Subscribed' : 'Unsubscribed');
