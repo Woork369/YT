@@ -1,6 +1,6 @@
 /* Chhota service worker: app shell offline cache (network-first, taaki update turant dikhe). */
-const CACHE = 'ytclone-v1';
-const SHELL = ['./', 'index.html', 'css/style.css', 'js/store.js', 'js/api.js', 'js/ui.js', 'js/app.js', 'icon.jpg', 'manifest.webmanifest'];
+const CACHE = 'ytclone-v2';
+const SHELL = ['./', 'index.html', 'css/style.css', 'js/store.js', 'js/api.js', 'js/ui.js', 'js/google.js', 'js/app.js', 'icon.jpg', 'manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
